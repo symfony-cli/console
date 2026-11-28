@@ -1,0 +1,60 @@
+name: Bump minimum Go version
+
+on:
+    workflow_dispatch:
+    schedule:
+        # Go ships its major releases in February and August
+        - cron: '0 6 * 2,8 1'
+        # a run at least every 60 days is needed for the workflow to keep itself enabled
+        - cron: '0 6 1 * *'
+
+permissions:
+    actions: write
+    contents: write
+    pull-requests: write
+
+env:
+    GH_TOKEN: ${{ github.token }}
+    GH_REPO: ${{ github.repository }}
+    GIT_AUTHOR_NAME: github-actions[bot]
+    GIT_COMMITTER_NAME: github-actions[bot]
+    GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  bump:
+    name: Bump go.mod to the release before oldstable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup go
+        uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      # GitHub disables scheduled workflows after 60 days without repository activity
+      - name: Keep the schedule enabled
+        run: gh workflow enable go_bump.yaml
+      - name: Find the versions
+        id: go
+        run: |
+          target=$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '[.[].version | capture("^go1\\.(?<minor>[0-9]+)").minor | tonumber] | min - 1 | "1.\(.)"')
+          current=$(go mod edit -json | jq -r '.Go')
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          if [ "$(printf '%s\n' "$target" "$current" | sort -V | tail -n1)" != "$current" ]; then
+            echo "outdated=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Open the pull request
+        if: steps.go.outputs.outdated == 'true'
+        env:
+          VERSION: ${{ steps.go.outputs.target }}
+          BRANCH: go-bump/${{ steps.go.outputs.target }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            exit 0
+          fi
+          git switch -c "$BRANCH"
+          go mod edit -go="$VERSION"
+          git commit -m "Bump minimum Go version to $VERSION" go.mod
+          git push origin "$BRANCH"
+          gh pr create --base "$BASE" --head "$BRANCH" --title "Bump minimum Go version to $VERSION" --body "The minimum Go version follows one release behind oldstable."
