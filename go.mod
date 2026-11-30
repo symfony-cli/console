@@ -1,6 +1,6 @@
 module github.com/symfony-cli/console
 
-go 1.17
+go 1.25
 
 require (
 	github.com/agext/levenshtein v1.2.3
