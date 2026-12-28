@@ -61,7 +61,7 @@ func (mode FlagParsingMode) IsPrefix() bool {
 func (app *Application) parseArgs(arguments []string) (*flag.FlagSet, error) {
 	fs, err := parseArgs(app.fixArgs(arguments), flagSet(app.Name, app.Flags))
 	if err != nil {
-		return fs, errors.WithStack(err)
+		return fs, errors.WithStack(suggestFlags(err, app.VisibleFlags()))
 	}
 
 	parseFlagsFromEnv(app.FlagEnvPrefix, app.Flags, fs)

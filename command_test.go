@@ -84,6 +84,63 @@ func (cs *CommandSuite) TestCommandFlagParsing(c *C) {
 	}
 }
 
+func TestCommandUnknownFlagSuggestions(t *testing.T) {
+	for _, tc := range []struct {
+		arg, name, suggestion string
+	}{
+		{"--outpt=file", "outpt", "\n\nDid you mean this?\n    --output"},
+		{"--destinaton", "destinaton", "\n\nDid you mean this?\n    --destination"},
+		{"--form", "form", "\n\nDid you mean one of these?\n    --form-feed\n    --format"},
+		{"--confg", "confg", "\n\nDid you mean this?\n    --config"},
+		{"--debu", "debu", ""},
+		{"-f", "f", ""},
+		{"--unrelated", "unrelated", ""},
+		{"--檔案型態", "檔案型態", "\n\nDid you mean this?\n    --檔案型別"},
+		{"--完全無關", "完全無關", ""},
+		{"--檔", "檔", ""},
+	} {
+		t.Run(tc.arg, func(t *testing.T) {
+			cmd := &Command{
+				Name: "export",
+				Flags: []Flag{
+					&StringFlag{Name: "output", Aliases: []string{"destination", "o"}},
+					&StringFlag{Name: "format"},
+					&StringFlag{Name: "檔案型別"},
+					&BoolFlag{Name: "form-feed"},
+					&BoolFlag{Name: "debug", Hidden: true},
+				},
+			}
+			app := &Application{
+				Commands: []*Command{cmd},
+				Flags:    []Flag{&StringFlag{Name: "config"}},
+				Writer:   io.Discard,
+			}
+			set, err := app.parseArgs([]string{cmd.Name, tc.arg})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = cmd.Run(NewContext(app, set, nil))
+			want := "Incorrect usage: flag provided but not defined: -" + tc.name + tc.suggestion
+			if err == nil || err.Error() != want {
+				t.Fatalf("got %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestUnknownGlobalFlagSuggestion(t *testing.T) {
+	app := &Application{
+		Flags:  []Flag{&StringFlag{Name: "config"}},
+		Writer: io.Discard,
+	}
+	app.setup()
+	_, err := app.parseArgs([]string{"--confg=file"})
+	want := "flag provided but not defined: -confg\n\nDid you mean this?\n    --config"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+}
+
 func TestCommand_Run_DoesNotOverwriteErrorFromBefore(t *testing.T) {
 	app := &Application{
 		Commands: []*Command{
