@@ -120,7 +120,9 @@ func (c *Command) Run(ctx *Context) (err error) {
 	set, err := c.parseArgs(ctx.rawArgs().Tail(), ctx.App.FlagEnvPrefix)
 	context := NewContext(ctx.App, set, ctx)
 	context.Command = c
-	if err == nil {
+	if err != nil {
+		err = suggestFlags(err, append(c.VisibleFlags(), ctx.App.VisibleFlags()...))
+	} else {
 		err = checkFlagsValidity(c.Flags, set, context)
 	}
 	if err == nil {

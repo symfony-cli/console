@@ -22,10 +22,12 @@ package console
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
 	"text/template"
+	"unicode/utf8"
 
 	"github.com/agext/levenshtein"
 	"github.com/rs/zerolog"
@@ -182,15 +184,41 @@ type CommandNotFoundError struct {
 }
 
 func (e *CommandNotFoundError) Error() string {
-	message := fmt.Sprintf("Command %q does not exist.", e.command)
-	if alternatives := findAlternatives(e.command, e.app.VisibleCommands()); len(alternatives) == 1 {
-		message += "\n\nDid you mean this?\n    " + alternatives[0]
-	} else if len(alternatives) > 1 {
-		message += "\n\nDid you mean one of these?\n    "
-		message += strings.Join(alternatives, "\n    ")
-	}
+	return fmt.Sprintf("Command %q does not exist.", e.command) + formatSuggestions(findAlternatives(e.command, e.app.VisibleCommands()))
+}
 
-	return message
+func formatSuggestions(alternatives []string) string {
+	switch len(alternatives) {
+	case 0:
+		return ""
+	case 1:
+		return "\n\nDid you mean this?\n    " + alternatives[0]
+	default:
+		return "\n\nDid you mean one of these?\n    " + strings.Join(alternatives, "\n    ")
+	}
+}
+
+func suggestFlags(err error, flags []Flag) error {
+	// The flag package does not expose a typed unknown-flag error.
+	name, ok := strings.CutPrefix(err.Error(), "flag provided but not defined: -")
+	// One-letter shortcuts match too many unrelated prefixes.
+	length := utf8.RuneCountInString(name)
+	if !ok || length < 2 {
+		return err
+	}
+	var alternatives []string
+	for _, flag := range flags {
+		for _, candidate := range flag.Names() {
+			if utf8.RuneCountInString(candidate) > 1 && (strings.HasPrefix(candidate, name) || levenshtein.Distance(name, candidate, nil) <= length/3) {
+				alternatives = append(alternatives, prefixFor(candidate)+candidate)
+			}
+		}
+	}
+	if len(alternatives) == 0 {
+		return err
+	}
+	sort.Strings(alternatives)
+	return fmt.Errorf("%w%s", err, formatSuggestions(slices.Compact(alternatives)))
 }
 
 func (e *CommandNotFoundError) ExitCode() int {
