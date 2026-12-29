@@ -26,4 +26,19 @@ References:
 
 # Bash completions for {{ .App.HelpName }}
 
-complete -C "{{ .CurrentBinaryPath }} self:autocomplete" {{ .App.HelpName }}
+_{{ .App.HelpName }}_complete() {
+    local line=${COMP_LINE:0:COMP_POINT}
+    local word=${line##*[[:space:]]} prefix= candidate
+
+    # Bash replaces only the part after the last word-breaking colon.
+    if [[ $COMP_WORDBREAKS == *:* && $word == *:* ]]; then
+        prefix=${word%:*}:
+    fi
+
+    COMPREPLY=()
+    while IFS= read -r candidate; do
+        COMPREPLY+=("${candidate#"$prefix"}")
+    done < <(COMP_LINE="$COMP_LINE" COMP_POINT="$COMP_POINT" "{{ .CurrentBinaryPath }}" self:autocomplete "$@")
+}
+
+complete -F _{{ .App.HelpName }}_complete {{ .App.HelpName }}
